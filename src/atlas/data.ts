@@ -2,7 +2,17 @@ import type { Atlas, Entry, IndexRow, WordRef } from "./types";
 import { MEDIA } from "./types";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-const url = (p: string) => `${BASE}/atlas/${p}`;
+const ATLAS_BASE = (import.meta.env.VITE_ATLAS_BASE_URL || `${BASE}/atlas`).replace(/\/$/, "");
+const url = (p: string) => `${ATLAS_BASE}/${p}`;
+
+function indexByWord(words: WordRef[]) {
+  const map = new Map<string, WordRef>();
+  for (const w of words) {
+    const key = w.word.toLowerCase();
+    if (!map.has(key)) map.set(key, w);
+  }
+  return map;
+}
 
 interface IndexFile {
   id: string;
@@ -24,6 +34,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     id: r[0],
     word: r[1],
     zh: r[2],
+    more: r[7] || undefined,
     ipa: r[3],
     cefr: r[4],
     topic: r[5],
@@ -31,6 +42,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     order,
   }));
   const byId = new Map(words.map((w) => [w.id, w]));
+  const byWord = indexByWord(words);
   const cache = new Map<string, Entry>();
   const pending = new Map<number, Promise<void>>();
 
@@ -63,6 +75,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     cefr: idx.cefr,
     words,
     byId,
+    byWord,
     peek: (id) => cache.get(id),
     async entry(id) {
       const hit = cache.get(id);
@@ -134,10 +147,15 @@ export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null
       m: (w.image ? MEDIA.img : 0) | (w.uk ? MEDIA.uk : 0) | (w.us ? MEDIA.us : 0) | (w.sentenceAudio ? MEDIA.ex : 0),
       media: { img: w.image, uk: w.uk, us: w.us, ex: w.sentenceAudio },
     });
+    const sense = entries.get(w.id)!.senses;
     return {
       id: w.id,
       word: w.word,
       zh: `${pos} ${zh}`.trim(),
+      more: sense
+        .slice(1)
+        .map((s) => `${s.pos} ${s.zh}`.trim())
+        .join("|") || undefined,
       ipa: w.phonetic,
       cefr: twin?.cefr ?? 2,
       topic: twin?.topic ?? 16,
@@ -146,6 +164,7 @@ export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null
     };
   });
   const byId = new Map(words.map((w) => [w.id, w]));
+  const byWord = indexByWord(words);
   const pick = (ref: WordRef | Entry) => entries.get(ref.id)?.media;
   return {
     id: cat.id,
@@ -158,6 +177,7 @@ export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null
     cefr: open?.cefr ?? ["A1", "A2", "B1", "B2", "C1", "C2"],
     words,
     byId,
+    byWord,
     peek: (id) => entries.get(id),
     entry: async (id) => {
       const e = entries.get(id);

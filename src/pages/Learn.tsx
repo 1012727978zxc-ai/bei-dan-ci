@@ -1,66 +1,145 @@
 import { ArrowRight, Check, Lightbulb, RotateCcw, Share2, Volume2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import type { Entry, WordRef } from "../atlas/types";
 import { play, stopAudio } from "../lib/audio";
 import { burst } from "../lib/burst";
+import { diffSpelling } from "../lib/diff";
 import { cue } from "../lib/sound";
 import { go } from "../lib/router";
+import { accepts, spellingsOf } from "../lib/spelling";
 import { gap, normalize } from "../lib/text";
-import { answer, advance, buildSession, gradeFor, sessionStats } from "../store/session";
+import { clampSpellInput } from "../lib/typing";
+import { answer, advance, applySpellSetting, buildSession, gradeFor, sanitizeSession, sessionStats } from "../store/session";
 import { Rating } from "../store/srs";
 import { store, useStore, type ActiveSession, type QuizKind, type Step } from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
-import { Galaxy } from "../galaxy/Galaxy";
 import { AmbiencePicker } from "../ui/Ambience";
 import { Ring } from "../ui/Ring";
 import { Speak } from "../ui/Speak";
 import { shareSession } from "../ui/shareSession";
 
+const Galaxy = lazy(() => import("../galaxy/Galaxy").then((m) => ({ default: m.Galaxy })));
+
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="learn-error panel" role="alert">
+      <p className="eyebrow">加载失败</p>
+      <h2>词条暂时没加载出来</h2>
+      <p className="muted">请检查网络连接后重试，当前学习进度已安全保存。</p>
+      <div className="learn-error-actions">
+        <button className="btn btn-primary" onClick={onRetry}>
+          <RotateCcw size={17} /> 重试
+        </button>
+        <button className="btn btn-ghost" onClick={() => go({ page: "today" })}>
+          返回今日
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Learn() {
   const atlas = useAtlas();
   const session = useStore((s) => s.progress.session);
   const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const { progress, settings } = store.get();
-    if (!progress.session) {
-      const s = buildSession(atlas, progress, settings);
-      if (!s.steps.length) {
-        go({ page: "today" }, null, true);
+    if (progress.session) {
+      const clean = sanitizeSession(atlas, progress.session);
+      if (!clean) {
+        const s = buildSession(atlas, { ...progress, session: null }, settings);
+        if (!s.steps.length) {
+          store.progress((p) => ({ ...p, session: null }));
+          go({ page: "today" }, null, true);
+          return;
+        }
+        store.progress((p) => ({ ...p, session: s }));
         return;
       }
-      store.progress((p) => ({ ...p, session: s }));
+      const nextProgress = applySpellSetting(atlas, { ...progress, session: clean }, settings);
+      if (nextProgress.session !== progress.session) {
+        store.progress((p) => ({ ...p, session: nextProgress.session }));
+      }
+      return;
     }
+    const s = buildSession(atlas, progress, settings);
+    if (!s.steps.length) {
+      go({ page: "today" }, null, true);
+      return;
+    }
+    store.progress((p) => ({ ...p, session: s }));
   }, [atlas]);
 
-  const ids = useMemo(() => [...new Set(session?.steps.map((s) => s.id) ?? [])], [session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ids = useMemo(() => {
+    if (!session) return [];
+    const fromCurrent = session.steps.slice(Math.max(0, session.index)).map((s) => s.id);
+    const all = session.steps.map((s) => s.id);
+    return [...new Set([...fromCurrent, ...all])].filter((id) => atlas.byId.has(id));
+  }, [atlas, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!ids.length) return;
     let live = true;
-    // Load the first chunk before rendering, the rest in the background.
-    prefetch(atlas, ids.slice(0, 6)).then(() => live && setReady(true));
-    void prefetch(atlas, ids);
+    setReady(false);
+    setLoadError(false);
+    // Load the active chunk before rendering, the rest in the background.
+    prefetch(atlas, ids.slice(0, 6))
+      .then((loaded) => {
+        if (!live) return;
+        if (!loaded[0]) {
+          setLoadError(true);
+          return;
+        }
+        setReady(true);
+        void prefetch(atlas, ids.slice(6));
+      })
+      .catch(() => {
+        if (live) setLoadError(true);
+      });
     return () => {
       live = false;
     };
-  }, [atlas, ids]);
+  }, [atlas, ids, attempt]);
 
   useEffect(() => () => stopAudio(), []);
 
-  if (!session || !ready) return <div className="learn learn-loading"><span className="spinner" /></div>;
-  if (session.finished || session.index >= session.steps.length) return <Summary session={session} />;
+  if (session && (session.finished || session.index >= session.steps.length)) return <Summary session={session} />;
+  if (loadError) {
+    return (
+      <div className="learn learn-loading">
+        <LoadError
+          onRetry={() => {
+            setLoadError(false);
+            setAttempt((a) => a + 1);
+          }}
+        />
+      </div>
+    );
+  }
+  if (!session || !ready || !atlas.byId.has(session.steps[session.index].id)) {
+    return (
+      <div className="learn learn-loading">
+        <span className="spinner" />
+      </div>
+    );
+  }
   return <Runner session={session} />;
 }
 
 function Runner({ session }: { session: ActiveSession }) {
+  const [stepRetry, setStepRetry] = useState(0);
   const step = session.steps[session.index];
   const total = session.steps.length;
   const exit = () => {
     stopAudio();
     go({ page: "today" });
   };
+  const retryStep = () => setStepRetry((k) => k + 1);
   return (
     <div className="learn">
       <header className="learn-top">
@@ -76,8 +155,12 @@ function Runner({ session }: { session: ActiveSession }) {
         </span>
         <AmbiencePicker />
       </header>
-      <main className="learn-stage" key={`${session.id}-${session.index}`}>
-        {step.kind === "intro" ? <Intro step={step} /> : <Quiz step={step as Step & { kind: QuizKind }} session={session} />}
+      <main className="learn-stage" key={`${session.id}-${session.index}-${stepRetry}`}>
+        {step.kind === "intro" ? (
+          <Intro step={step} onRetry={retryStep} />
+        ) : (
+          <Quiz step={step as Step & { kind: QuizKind }} session={session} onRetry={retryStep} />
+        )}
       </main>
     </div>
   );
@@ -88,9 +171,9 @@ function useStepTimer() {
   return () => (performance.now() - t.current) / 1000;
 }
 
-function Intro({ step }: { step: Step }) {
+function Intro({ step, onRetry }: { step: Step; onRetry: () => void }) {
   const atlas = useAtlas();
-  const { entry } = useEntry(step.id);
+  const { entry, error } = useEntry(step.id);
   const settings = useStore((s) => s.settings);
   const elapsed = useStepTimer();
   useEffect(() => {
@@ -101,7 +184,8 @@ function Intro({ step }: { step: Step }) {
     if (store.get().settings.sfx) void cue("flip");
     advance(elapsed());
   }, [elapsed]);
-  useKeys({ Enter: next, " ": next });
+  useKeys(entry ? { Enter: next, " ": next } : {});
+  if (error) return <LoadError onRetry={onRetry} />;
   if (!entry) return <span className="spinner" />;
   return (
     <div className="intro">
@@ -128,14 +212,18 @@ const KIND_LABEL: Record<QuizKind, string> = {
   spell: "拼出这个词",
 };
 
-function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: ActiveSession }) {
+function Quiz({ step, session, onRetry }: { step: Step & { kind: QuizKind }; session: ActiveSession; onRetry: () => void }) {
   const atlas = useAtlas();
   const ref = atlas.byId.get(step.id)!;
-  const { entry } = useEntry(step.id);
+  const { entry, error } = useEntry(step.id);
   const settings = useStore((s) => s.settings);
   const pending = session.pending;
   const elapsed = useStepTimer();
   const [hints, setHints] = useState(0);
+  const spellInputRef = useRef<HTMLInputElement>(null);
+  const focusSpellInput = useCallback(() => {
+    if (!pending) spellInputRef.current?.focus({ preventScroll: true });
+  }, [pending]);
   const options = useMemo(() => (step.options ?? []).map((id) => atlas.byId.get(id)!).filter(Boolean), [atlas, step.options]);
 
   const submit = useCallback(
@@ -164,14 +252,17 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   }, [step.kind, entry, atlas, settings.accent, pending]);
 
   const keys: Record<string, () => void> = {};
-  if (pending) {
-    keys.Enter = next;
-    keys[" "] = next;
-  } else if (step.kind !== "spell") {
-    options.forEach((o, i) => (keys[String(i + 1)] = () => submit(o.id, o.id === ref.id)));
+  if (entry) {
+    if (pending) {
+      keys.Enter = next;
+      keys[" "] = next;
+    } else if (step.kind !== "spell") {
+      options.forEach((o, i) => (keys[String(i + 1)] = () => submit(o.id, o.id === ref.id)));
+    }
   }
   useKeys(keys);
 
+  if (error) return <LoadError onRetry={onRetry} />;
   if (!entry) return <span className="spinner" />;
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
 
@@ -220,11 +311,11 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
             </button>
           </div>
         )}
-        {step.kind === "spell" && <SpellPrompt entry={entry} refw={ref} hints={hints} />}
+        {step.kind === "spell" && <SpellPrompt entry={entry} refw={ref} hints={hints} onSpeak={focusSpellInput} />}
       </section>
 
       {step.kind === "spell" ? (
-        <SpellInput entry={entry} pending={pending} hints={hints} onHint={() => setHints((h) => Math.min(entry.w.length - 1, h + 1))} onSubmit={(v) => submit(v, normalize(v) === normalize(entry.w))} />
+        <SpellInput entry={entry} pending={pending} hints={hints} inputRef={spellInputRef} onHint={() => setHints((h) => Math.min(entry.w.length - 1, h + 1))} onSubmit={(v) => submit(v, accepts(v, entry.w))} />
       ) : (
         <ul className={`options ${step.kind === "meaning" ? "options-zh" : "options-en"}`}>
           {options.map((o, i) => {
@@ -250,7 +341,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   );
 }
 
-function SpellPrompt({ entry, refw, hints }: { entry: Entry; refw: WordRef; hints: number }) {
+function SpellPrompt({ entry, refw, hints, onSpeak }: { entry: Entry; refw: WordRef; hints: number; onSpeak?: () => void }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
@@ -269,22 +360,62 @@ function SpellPrompt({ entry, refw, hints }: { entry: Entry; refw: WordRef; hint
             {sentence.after}
           </p>
         )}
-        <Speak url={atlas.audio(entry, accent)} text={entry.w} accent={accent} size="sm" label="听发音" />
+        <Speak url={atlas.audio(entry, accent)} text={entry.w} accent={accent} size="sm" label="听发音" onPlay={onSpeak} />
       </div>
     </div>
   );
 }
 
-function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry; pending?: { correct: boolean; value: string }; hints: number; onHint: () => void; onSubmit: (v: string) => void }) {
+function SpellDiffView({ typed, expected }: { typed: string; expected: string }) {
+  const diff = useMemo(() => diffSpelling(typed, expected), [typed, expected]);
+  return (
+    <div className="spell-diff" aria-label="拼写对比">
+      <div className="spell-diff-row">
+        <span className="spell-diff-label">你的拼写</span>
+        <span className="spell-diff-word" lang="en">
+          {diff.typed.length ? (
+            diff.typed.map((tok, i) => (
+              <span key={i} className={`diff-ch diff-${tok.kind}`}>
+                {tok.ch}
+              </span>
+            ))
+          ) : (
+            <span className="muted">（未输入）</span>
+          )}
+        </span>
+      </div>
+      <div className="spell-diff-row">
+        <span className="spell-diff-label">正确拼写</span>
+        <span className="spell-diff-word" lang="en">
+          {diff.expected.map((tok, i) => (
+            <span key={i} className={`diff-ch diff-${tok.kind}`}>
+              {tok.ch}
+            </span>
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SpellInput({ entry, pending, hints, inputRef, onHint, onSubmit }: { entry: Entry; pending?: { correct: boolean; value: string }; hints: number; inputRef?: React.RefObject<HTMLInputElement | null>; onHint: () => void; onSubmit: (v: string) => void }) {
   const [value, setValue] = useState("");
-  const input = useRef<HTMLInputElement>(null);
+  const fallbackRef = useRef<HTMLInputElement>(null);
+  const input = inputRef ?? fallbackRef;
   const target = entry.w;
+  const maxTarget = useMemo(
+    () => spellingsOf(normalize(target)).reduce((longest, alt) => (Array.from(alt).length > Array.from(longest).length ? alt : longest), target),
+    [target],
+  );
   const prefix = target.slice(0, hints);
   useEffect(() => {
     if (hints && !normalize(value).startsWith(normalize(prefix))) setValue(prefix);
     input.current?.focus();
   }, [hints]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = pending ? pending.value : value;
+  const shownChars = Array.from(shown);
+  const targetChars = Array.from(target);
+  const slotCount = pending?.correct ? Math.max(1, shownChars.length) : Math.max(targetChars.length, shownChars.length);
   return (
     <form
       className="spell"
@@ -293,22 +424,29 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
         if (!pending && value.trim()) onSubmit(value);
       }}
     >
-      <div className="slots" aria-hidden="true" onClick={() => input.current?.focus()}>
-        {Array.from(target).map((ch, i) => {
-          const typed = shown[i];
-          const ok = typed !== undefined && typed.toLowerCase() === ch.toLowerCase();
-          return (
-            <span key={i} className={`slot ${ch === " " ? "slot-space" : ""} ${typed !== undefined ? (pending ? (ok ? "is-ok" : "is-bad") : "is-filled") : ""} ${!pending && i === shown.length ? "is-caret" : ""}`}>
-              {pending && !pending.correct ? ch : typed ?? ""}
-            </span>
-          );
-        })}
-      </div>
+      {pending && !pending.correct ? (
+        <SpellDiffView typed={pending.value} expected={target} />
+      ) : (
+        <div className="slots" aria-hidden="true" onClick={() => input.current?.focus()}>
+          {Array.from({ length: slotCount }, (_, i) => {
+            const ch = pending?.correct ? shownChars[i] : targetChars[i] ?? shownChars[i] ?? "";
+            const typed = shownChars[i];
+            return (
+              <span
+                key={i}
+                className={`slot ${ch === " " ? "slot-space" : ""} ${typed !== undefined ? (pending ? "is-ok" : "is-filled") : ""} ${!pending && i === shownChars.length ? "is-caret" : ""}`}
+              >
+                {typed ?? ""}
+              </span>
+            );
+          })}
+        </div>
+      )}
       <input
         ref={input}
         className="spell-input"
         value={shown}
-        onChange={(e) => !pending && setValue(e.target.value.slice(0, target.length + 6))}
+        onChange={(e) => !pending && setValue(clampSpellInput(e.target.value, maxTarget))}
         autoFocus
         autoCapitalize="off"
         autoCorrect="off"
@@ -387,7 +525,9 @@ function Summary({ session }: { session: ActiveSession }) {
     <div className="learn summary">
       <div className="summary-card">
         <div className="summary-sky">
-          <Galaxy mode="mini" highlight={words.map((w) => w.id)} ignite />
+          <Suspense fallback={<div className="galaxy galaxy-mini" aria-hidden="true" />}>
+            <Galaxy mode="mini" highlight={words.map((w) => w.id)} ignite />
+          </Suspense>
           <p>今天点亮了 {words.length} 颗星</p>
         </div>
         <p className="eyebrow">这一程结束了</p>

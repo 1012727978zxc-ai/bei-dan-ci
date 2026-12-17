@@ -1,5 +1,5 @@
-import { ArrowRight, Flame, Keyboard, Sparkles } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { ArrowRight, Flame, Keyboard, RotateCcw, Sparkles } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
 import { cue } from "../lib/sound";
@@ -7,10 +7,12 @@ import { hashSeed } from "../lib/text";
 import { buildSession, masteredCount, todayPlan } from "../store/session";
 import { isMastered } from "../store/srs";
 import { dayKey, store, useStore } from "../store/store";
-import { Galaxy } from "../galaxy/Galaxy";
 import { Highlight, Pronounce } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { Ring } from "../ui/Ring";
+
+const Galaxy = lazy(() => import("../galaxy/Galaxy").then((m) => ({ default: m.Galaxy })));
+const PlacementModal = lazy(() => import("../ui/PlacementModal").then((m) => ({ default: m.PlacementModal })));
 
 const BRAND = `${import.meta.env.BASE_URL}brand`;
 
@@ -33,11 +35,24 @@ export function streakOf(days: Record<string, { r: number }>) {
   return n;
 }
 
-export function Today() {
+export function Today({ paused = false }: { paused?: boolean }) {
   const atlas = useAtlas();
   const progress = useStore((s) => s.progress);
   const settings = useStore((s) => s.settings);
-  const plan = useMemo(() => todayPlan(atlas, progress, settings), [atlas, progress, settings]);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setTick(Date.now());
+    const id = window.setInterval(refresh, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+  const plan = useMemo(() => todayPlan(atlas, progress, settings, tick), [atlas, progress, settings, tick]);
   // Warm the first cards of today's journey so the session opens instantly.
   const firstIds = [...plan.due.slice(0, 4), ...plan.fresh.slice(0, 6)].join(",");
   useEffect(() => {
@@ -45,20 +60,36 @@ export function Today() {
     const t = window.setTimeout(() => void prefetch(atlas, ids), 800);
     return () => window.clearTimeout(t);
   }, [atlas, firstIds]);
-  const now = new Date();
-  const today = progress.days[dayKey()];
+  const now = new Date(tick);
+  const today = progress.days[dayKey(now)];
   const streak = streakOf(progress.days);
   const active = progress.session && !progress.session.finished ? progress.session : null;
   const total = plan.due.length + plan.fresh.length;
   const goal = settings.dailyNew + Math.min(plan.due.length, 60);
   const doneToday = today?.r ?? 0;
+  const [placementOpen, setPlacementOpen] = useState(false);
+  const mistakeIds = useMemo(() => progress.mistakes.filter((id) => atlas.byId.has(id)), [atlas, progress.mistakes]);
 
-  const start = (opts?: { reviewOnly?: boolean; extra?: number }) => {
+  const start = (opts?: { reviewOnly?: boolean; newOnly?: boolean; extra?: number }) => {
     if (!active) {
-      const s = buildSession(atlas, progress, opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings, { reviewOnly: opts?.reviewOnly });
+      const s = buildSession(
+        atlas,
+        progress,
+        opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings,
+        { reviewOnly: opts?.reviewOnly, newOnly: opts?.newOnly },
+      );
       if (!s.steps.length) return;
       store.progress((p) => ({ ...p, session: s }));
     }
+    if (settings.sfx) void cue("start");
+    go({ page: "learn" });
+  };
+
+  const startMistakes = () => {
+    if (active || !mistakeIds.length) return;
+    const s = buildSession(atlas, progress, settings, { ids: mistakeIds.slice(0, 20) });
+    if (!s.steps.length) return;
+    store.progress((p) => ({ ...p, session: s }));
     if (settings.sfx) void cue("start");
     go({ page: "learn" });
   };
@@ -138,8 +169,18 @@ export function Today() {
               </button>
             )}
             {!active && plan.due.length > 0 && plan.fresh.length > 0 && (
-              <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
-                只复习
+              <>
+                <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
+                  只复习
+                </button>
+                <button className="btn btn-glass" onClick={() => start({ newOnly: true })}>
+                  只学新词
+                </button>
+              </>
+            )}
+            {!active && mistakeIds.length > 0 && (
+              <button className="btn btn-glass" onClick={startMistakes}>
+                <RotateCcw size={16} /> 复习错词 ({mistakeIds.length})
               </button>
             )}
             {!active && total === 0 && (
@@ -191,15 +232,20 @@ export function Today() {
           </dl>
         </section>
 
-        <LevelPath />
-        <GalaxyPanel learned={learned} total={atlas.count} />
+        <LevelPath onOpenPlacement={() => setPlacementOpen(true)} />
+        <GalaxyPanel learned={learned} total={atlas.count} paused={paused} />
         <Topics />
       </div>
+      {placementOpen && (
+        <Suspense fallback={null}>
+          <PlacementModal open={placementOpen} onClose={() => setPlacementOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-function GalaxyPanel({ learned, total }: { learned: number; total: number }) {
+function GalaxyPanel({ learned, total, paused }: { learned: number; total: number; paused: boolean }) {
   const today = useStore((s) => s.progress.days[dayKey()]);
   const ids = useStore((s) => s.progress.cards);
   const todayIds = useMemo(() => {
@@ -212,7 +258,13 @@ function GalaxyPanel({ learned, total }: { learned: number; total: number }) {
   void today;
   return (
     <section className="galaxy-panel" onClick={() => go({ page: "atlas", view: "galaxy" })} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go({ page: "atlas", view: "galaxy" })}>
-      <Galaxy mode="mini" highlight={todayIds} />
+      {paused ? (
+        <div className="galaxy galaxy-mini" aria-hidden="true" />
+      ) : (
+        <Suspense fallback={<div className="galaxy galaxy-mini" aria-hidden="true" />}>
+          <Galaxy mode="mini" highlight={todayIds} paused={paused} />
+        </Suspense>
+      )}
       <div className="galaxy-panel-copy">
         <p className="eyebrow eyebrow-light">你的词汇星图</p>
         <h3>
@@ -260,7 +312,7 @@ function WordOfDay() {
   );
 }
 
-function LevelPath() {
+function LevelPath({ onOpenPlacement }: { onOpenPlacement: () => void }) {
   const atlas = useAtlas();
   const cards = useStore((s) => s.progress.cards);
   const start = useStore((s) => s.settings.startLevel);
@@ -282,9 +334,14 @@ function LevelPath() {
     <section className="panel path-panel">
       <div className="panel-head">
         <h3 className="eyebrow">学习路线 · 从 A1 到 C2</h3>
-        <span className="legend">
-          <i className="lg-seen" /> 已学 <i className="lg-done" /> 已掌握
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <span className="legend">
+            <i className="lg-seen" /> 已学 <i className="lg-done" /> 已掌握
+          </span>
+          <button type="button" className="link" onClick={onOpenPlacement}>
+            <Sparkles size={14} /> 2 分钟测词汇量
+          </button>
+        </div>
       </div>
       <ol className="route">
         {levels.map((l, i) => {

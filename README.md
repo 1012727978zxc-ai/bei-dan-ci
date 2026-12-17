@@ -1,3 +1,4 @@
+
 <div align="center">
 
 <a href="https://0xlei.tech/words/"><img src="docs/assets/cover-v2.jpg" alt="词光 Word Atlas — 一词一画，点亮雅思" width="100%"></a>
@@ -8,11 +9,22 @@
 
 7,298 个雅思词条 · 原创插画 · 英美发音 · FSRS 间隔复习
 
-[**立即体验 ↗**](https://0xlei.tech/words/)　 /　 [48 秒介绍](docs/assets/launch.mp4)　 /　 [下载词库](data/)　 /　 [English](README.en.md)
+[**立即体验 ↗**](https://0xlei.tech/words/)　 /　 [48 秒介绍](docs/assets/launch.mp4)　 /　 [下载词库](data/)　 /　 [繁體中文](README.zh-TW.md)　 /　 [English](README.en.md)　 /　 [日本語](README.ja.md)　 /　 [한국어](README.ko.md)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/designfuchen/word-atlas/check.yml?branch=main&label=CI&style=flat-square)](https://github.com/designfuchen/word-atlas/actions/workflows/check.yml)
 [![Code: MIT](https://img.shields.io/badge/Code-MIT-17283B?style=flat-square)](LICENSE)
 [![Dataset: CC BY 4.0](https://img.shields.io/badge/Dataset-CC_BY_4.0-AD5038?style=flat-square)](CONTENT_LICENSE.md)
-[![Follow on X](https://img.shields.io/badge/X-@yangleiocx3-17283B?style=flat-square&logo=x&logoColor=white)](https://x.com/yangleiocx3)
+[![GitHub Discussions](https://img.shields.io/badge/GitHub-Discussions-4B6382?style=flat-square&logo=github)](https://github.com/designfuchen/word-atlas/discussions)
+
+<br>
+
+**词光 iOS 原生 App 已上架 App Store**：3D Metal 词光星图 · 7,298 词一词一画 · 原版书与 AI 雅思口语写作 · 支持导入网页版进度<br>[App Store 免费下载](https://apps.apple.com/app/id6827459612)　/　[**领取 3 天 Pro 官方体验码 `WORDATLAS3`**](https://apps.apple.com/redeem?ctx=offercodes&id=6827459612&code=WORDATLAS3)　/　[简体中文](https://api.billswise.cn/app/)　/　[繁體中文](https://api.billswise.cn/app/tw/)　/　[English](https://api.billswise.cn/app/en/)　/　[日本語](https://api.billswise.cn/app/ja/)　/　[한국어](https://api.billswise.cn/app/ko/)　/　[澳洲专页](https://api.billswise.cn/app/au/)
+- **澳洲专项直达**：[澳洲雅思 7/8 炸专页](https://api.billswise.cn/app/au/) · [澳洲 PTE 7/8 炸高频搭配专页](https://api.billswise.cn/app/au/pte/) · [悉尼/墨尔本澳洲八大留学生专页](https://api.billswise.cn/app/au/sydney-melbourne-ielts/)
+- **加/英/美高分备考**：[Canada Express Entry CLB 9](https://api.billswise.cn/app/en/canada-express-entry-ielts/) · [UK Russell Group IELTS](https://api.billswise.cn/app/en/uk-universities-ielts-oet/) · [US TOEFL / Grad Vocab](https://api.billswise.cn/app/en/usa-toefl-gre-grad-vocab/)
+
+> **限时上线特惠倒计时（截至北京时间 2026 年 12 月 17 日 0:00）**：iOS 端终身 Pro 买断现享上线特惠价，12 月 17 日起恢复常规终身价（¥498 / $199.99）；也可先用官方码 `WORDATLAS3` 免费体验 3 天完整 Pro。
+
+[![关注 @yangleiocx3](https://img.shields.io/badge/%E5%85%B3%E6%B3%A8%E6%88%91-@yangleiocx3-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/yangleiocx3)
 
 </div>
 
@@ -22,7 +34,7 @@
 
 > **版本说明**：这个仓库提供词光的开源基础版及配套数据集。在线网站独立迭代，功能与仓库可能不同；仓库里的代码和内容分别遵循下方的 MIT / CC BY 4.0 授权。
 
-[产品预览](#产品预览) · [学习方式](#学习方式) · [本地运行](#本地运行) · [开放数据](#开放数据) · [参与贡献](#参与贡献)
+[产品预览](#产品预览) · [学习方式](#学习方式) · [本地运行](#本地运行) · [开放数据](#开放数据) · [社区生态](#社区生态) · [参与贡献](#参与贡献)
 
 ## 产品预览
 
@@ -92,7 +104,7 @@
 | 🌧 **6 段环境声** | [雨天图书馆](https://0xlei.tech/words/sfx/amb-rain.mp3) · [清晨海岸](https://0xlei.tech/words/sfx/amb-sea.mp3) · [林间早晨](https://0xlei.tech/words/sfx/amb-forest.mp3) · [夜晚壁炉](https://0xlei.tech/words/sfx/amb-fire.mp3) · [远航船舱](https://0xlei.tech/words/sfx/amb-voyage.mp3) · [安静咖啡馆](https://0xlei.tech/words/sfx/amb-cafe.mp3) |
 | ✨ **界面音效** | 答对、答错、翻卡、打字、连胜、点亮星星……每个操作都有自己的声音；读单词时背景音会自动压低 |
 
-全部素材都在仓库里：插画在 `public/atlas/img/`，录音在 `public/atlas/audio/`，这两类按 CC BY 4.0 开放；界面声音和配乐在 `public/sfx/`，随应用一起提供。
+全部素材都在仓库里：插画在 `public/atlas/img/`，词条录音在 `public/atlas/audio/`，界面音效与环境声在 `public/sfx/`，均按 [CC BY 4.0](CONTENT_LICENSE.md) 开放。
 
 
 </details>
@@ -111,12 +123,17 @@ npm run dev
 打开 **http://localhost:5188**。
 
 ```bash
-npm test             # 单元测试
+npm test             # 前端单元测试
+npm run test:py      # Python 打包脚本单元测试
 npm run check:atlas  # 词库结构与媒体校验
 npm run build        # 构建到 dist/
 ```
 
 子路径部署：`ATLAS_BASE=/words/ npm run build`。完整说明见 [部署文档](docs/deployment.md)。
+
+> **本地运行提示**：
+> - **端口 `5188` 被占用**：项目启用了 `strictPort: true`，可先释放 5188 端口，或临时改端口启动：`npx vite --port 5189`。
+> - **IPv6 / 网络监听**：纯 IPv6 环境可使用 `npx vite --host ::`；若目录中含 `.local/` 私有素材，建议使用 `npx vite --host 127.0.0.1` 仅限本机访问。
 
 **技术栈**：React 19 · TypeScript · Vite · ts-fsrs · WebGL2
 
@@ -169,24 +186,41 @@ b2_environment = [w for w in words if w["cefr"] == "B2" and w["topic"] == "envir
 
 [内容生成流程](docs/pipeline.md) · [记忆模型](docs/learning-model.md) · [生成脚本](scripts/atlas/)
 
+## 社区生态
+
+基于词光代码或开源词库衍生的社区项目：
+
+| 项目 | 简介 | 链接 |
+| :--- | :--- | :--- |
+| **英语星空** | 面向人教版初中英语学习者的词汇学习站 | [GitHub](https://github.com/wenchester8-droid/english-starry-sky) · [在线访问 ↗](https://gjenglish.com) |
+| **Word Atlas Russian Edition** | 面向俄语学习者的社区衍生适配版 | [GitHub](https://github.com/ivkiwi/word-atlas) |
+
+欢迎在 [GitHub Discussions](https://github.com/designfuchen/word-atlas/discussions) 分享你基于词光制作的衍生应用、词库或工具。
+
 ## 参与贡献
 
 发现问题时，请附上**词条 ID、复现步骤和预期结果**。内容纠错如有词典或其他可靠依据，也请一并提供。
 
-- [报告问题](https://github.com/designfuchen/word-atlas/issues/new/choose)：词条纠错、界面问题或使用建议。
-- [贡献指南](CONTRIBUTING.md)：数据同步、代码规范和提交前检查。
-- [安全政策](SECURITY.md)：安全问题的反馈方式。
+- [报告问题](https://github.com/designfuchen/word-atlas/issues/new/choose)：词条纠错、界面问题或功能建议。
+- [社区讨论](https://github.com/designfuchen/word-atlas/discussions)：使用问答、部署交流与衍生项目展示。
+- [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [更新日志](CHANGELOG.md) · [安全政策](SECURITY.md)
 
 ## 授权
 
 | 范围 | 许可 |
 | :--- | :--- |
 | 应用代码 | [MIT](LICENSE) |
-| 词库文本、插画与词条录音 | [CC BY 4.0](CONTENT_LICENSE.md)，署名 Word Atlas contributors（词光） |
+| 词库文本、插画、词条录音与界面音效（`public/sfx/`） | [CC BY 4.0](CONTENT_LICENSE.md)，署名 Word Atlas contributors（词光） |
 | 第三方依赖与字体 | 遵循各自许可，详见相应文件 |
+
+学术或课程材料引用请参见 [CITATION.cff](CITATION.cff)。
 
 ---
 
 由 [@designfuchen](https://github.com/designfuchen) 制作。产品进展与制作过程见 [X · @yangleiocx3](https://x.com/yangleiocx3)。
 
 如果词光对你有用，欢迎 Star，或把它分享给正在学英语的朋友。
+
+- **澳洲在职高分专页**：[澳洲护士 AHPRA / 会计 CPA / 工程 EA 职业评估雅思与 PTE 专页](https://api.billswise.cn/app/au/nursing-accounting-engineering-ielts/) · [PTE Reading FIB 搭配](https://api.billswise.cn/app/en/pte-reading-fill-in-the-blanks/) · [IELTS Writing Task 2](https://api.billswise.cn/app/en/ielts-writing-task-2-vocabulary/)
+
+- **开发者官方认证主页**：[Google Search Profile (@yangleiocx3)](https://profile.google/@yangleiocx3)

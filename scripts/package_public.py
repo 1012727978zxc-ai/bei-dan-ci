@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export the public repository from a strict allowlist and scan every file.
 
-    python3 scripts/package_public.py --out ../开源发布/word-atlas
+    python3 scripts/package_public.py --out ../word-atlas-public
 
 Never reads .local/, environment files or credential stores, except that it may
 compare file contents against secrets passed via ATLAS_SECRET_FILES so that an
@@ -21,11 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOP = {
     "README.md", "README.en.md", "LICENSE", "CONTENT_LICENSE.md", "CONTRIBUTING.md", "SECURITY.md",
+    "CODE_OF_CONDUCT.md", "CITATION.cff", "CHANGELOG.md",
     ".gitignore", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts", "index.html",
 }
-SCRIPTS = {"check-atlas.mjs", "render-cards.mjs", "record-demo.mjs", "package_public.py"}
+SCRIPTS = {"check-atlas.mjs", "render-cards.mjs", "record-demo.mjs", "package_public.py", "test_package_public.py"}
+E2E_SCRIPTS = {"smoke.spec.mjs"}
 ATLAS_SCRIPTS = {"common.py", "gen_text.py", "gen_images.py", "gen_brand.py", "gen_word_audio.py", "gen_sentence_audio.py", "gen_sfx.py", "gen_galaxy_audio.sh", "fix_blocked.py", "build_atlas.py", "build_sfx.py"}
-TEXT = {".ts", ".tsx", ".css", ".svg", ".md", ".json", ".mjs", ".js", ".py", ".html", ".csv", ".yml", ".webmanifest", ""}
+TEXT = {".ts", ".tsx", ".css", ".svg", ".md", ".json", ".mjs", ".js", ".py", ".html", ".csv", ".yml", ".yaml", ".cff", ".webmanifest", ""}
 PATTERNS = {
     "API credential pattern": re.compile(rb"\b(?:sk[_-][A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|xi-[A-Za-z0-9]{20,})\b"),
     "private home path": re.compile(rb"(?:/Users/|/home/)[A-Za-z0-9_.-]+/|[A-Za-z]:\\Users\\"),
@@ -47,16 +49,27 @@ def allowed(rel: Path) -> bool:
         return rel.suffix in {".ts", ".tsx", ".css", ".svg"}
     if p[0] == "scripts":
         return (len(p) == 2 and p[1] in SCRIPTS) or (len(p) == 3 and p[1] == "atlas" and p[2] in ATLAS_SCRIPTS)
+    if p[0] == "e2e":
+        return len(p) == 2 and p[1] in E2E_SCRIPTS
     if p[0] == "docs":
         return (len(p) == 2 and rel.suffix == ".md") or (len(p) == 3 and p[1] == "assets" and rel.suffix in {".jpg", ".png", ".gif", ".webp", ".mp4"})
     if p[0] == "data":
         return len(p) == 2 and p[1] in {"word-atlas.json", "word-atlas.csv", "README.md"}
-    if name in {".github/workflows/check.yml", ".github/workflows/pages.yml"}:
-        return True
+    if p[0] == ".github":
+        if name in {
+            ".github/workflows/check.yml",
+            ".github/workflows/pages.yml",
+            ".github/PULL_REQUEST_TEMPLATE.md",
+            ".github/dependabot.yml",
+        }:
+            return True
+        if len(p) == 3 and p[1] == "ISSUE_TEMPLATE" and rel.suffix in {".yml", ".yaml", ".md"}:
+            return True
+        return False
     if p[0] == "public":
         inner = p[1:]
         if len(inner) == 1:
-            return inner[0] in {"favicon.svg", "manifest.webmanifest", "icon-512.png", "robots.txt", "sw.js"}
+            return inner[0] in {"favicon.svg", "manifest.webmanifest", "icon-192.png", "icon-512.png", "robots.txt", "sw.js"}
         if inner[0] == "sfx":
             return len(inner) == 2 and rel.suffix == ".mp3"
         if inner[0] == "brand":
@@ -89,9 +102,16 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     out = Path(a.out).resolve()
-    if out == ROOT or ROOT in out.parents:
-        print("refusing to export inside the project")
+    if out == ROOT or ROOT in out.parents or out in ROOT.parents:
+        print("refusing to export inside the project or to an ancestor of it")
         return 2
+    if out.exists():
+        if not out.is_dir():
+            print("refusing to export to a non-directory")
+            return 2
+        if any(out.iterdir()) and not (out / "PUBLIC_MANIFEST.json").is_file():
+            print("refusing to replace a non-empty directory without PUBLIC_MANIFEST.json")
+            return 2
     keep_git = (out / ".git").exists()
     if out.exists():
         for child in out.iterdir():

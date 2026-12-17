@@ -1,9 +1,14 @@
-import { Download, RotateCcw, Upload } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { Download, FileSpreadsheet, RotateCcw, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
+import { exportAnkiCsv } from "../store/anki";
+import { applySpellSetting } from "../store/session";
 import { isMastered } from "../store/srs";
-import { dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
+import { clearKnown, dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
+import { Heatmap } from "../ui/Heatmap";
+import { OfflinePacks } from "../ui/OfflinePacks";
 import { toast } from "../ui/Toast";
+import "../styles/me-extras.css";
 import { streakOf } from "./Today";
 
 export function Me({ privateAvailable }: { privateAvailable: boolean }) {
@@ -12,6 +17,10 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
   const settings = useStore((s) => s.settings);
   const saveError = useStore((s) => s.saveError);
   const file = useRef<HTMLInputElement>(null);
+  const [customDaily, setCustomDaily] = useState(() => String(settings.dailyNew));
+  useEffect(() => {
+    setCustomDaily(String(settings.dailyNew));
+  }, [settings.dailyNew]);
 
   const stats = useMemo(() => {
     const cards = Object.values(progress.cards);
@@ -41,8 +50,21 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
+  const downloadAnki = () => {
+    const { csv, count } = exportAnkiCsv(atlas, progress);
+    if (!count) return toast("还没有已学或收藏的词，先去学几个吧。", "warn");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `word-atlas-anki-${dayKey()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(`已导出 ${count} 个词（Anki CSV）`, "ok");
+  };
   const restore = async (f: File) => {
     if (f.size > 30 * 1024 * 1024) return toast("文件太大，不像是学习备份。", "warn");
+    const existing = Object.keys(store.get().progress.cards).length;
+    if (existing && !confirm(`导入备份会覆盖当前 ${existing} 个词的学习记录，确定继续？`)) return;
     const r = importBackup(await f.text());
     toast(r.ok ? `已恢复 ${r.cards} 个词的记忆` : r.error, r.ok ? "ok" : "warn");
   };
@@ -55,7 +77,7 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
         <h1 className="display">你的星空</h1>
       </header>
 
-      <section className="stat-strip">
+      <dl className="stat-strip">
         <div>
           <dt>连续学习</dt>
           <dd>
@@ -85,15 +107,13 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
             <small>分钟</small>
           </dd>
         </div>
+      </dl>
+
+      <section className="panel starlight-panel">
+        <Heatmap days={progress.days} />
       </section>
 
       <div className="me-grid">
-        <section className="panel">
-          <h3 className="eyebrow">过去 20 周</h3>
-          <Heatmap days={progress.days} />
-          <p className="muted">一格是一天，颜色越深，那天答得越多。「长期记住」指记忆稳定度超过 21 天。</p>
-        </section>
-
         <section className="panel">
           <h3 className="eyebrow">未来 7 天的复习量</h3>
           <ol className="forecast">
@@ -110,12 +130,41 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
         <section className="panel settings">
           <h3 className="eyebrow">学习设置</h3>
           <Field label="每日新词" hint="复习不设上限，算法只安排快要遗忘的词。">
-            <div className="segmented">
-              {[5, 10, 15, 20, 30].map((n) => (
-                <button key={n} className={settings.dailyNew === n ? "is-on" : ""} onClick={() => set({ dailyNew: n })}>
-                  {n}
-                </button>
-              ))}
+            <div className="daily-new-control">
+              <div className="segmented">
+                {[5, 10, 15, 20, 30, 50].map((n) => (
+                  <button key={n} className={settings.dailyNew === n ? "is-on" : ""} onClick={() => set({ dailyNew: n })}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <label className="daily-new-custom">
+                <span>自定义</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  inputMode="numeric"
+                  aria-label="自定义每日新词数"
+                  value={customDaily}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setCustomDaily(raw);
+                    const n = parseInt(raw, 10);
+                    if (Number.isFinite(n) && n >= 1 && n <= 100) set({ dailyNew: n });
+                  }}
+                  onBlur={() => {
+                    const n = parseInt(customDaily, 10);
+                    if (!Number.isFinite(n)) {
+                      setCustomDaily(String(settings.dailyNew));
+                    } else {
+                      const clamped = Math.max(1, Math.min(100, Math.round(n)));
+                      set({ dailyNew: clamped });
+                      setCustomDaily(String(clamped));
+                    }
+                  }}
+                />
+              </label>
             </div>
           </Field>
           <Field label="从哪个难度开始" hint="跳过已经熟悉的低级别词。">
@@ -164,7 +213,17 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
           <Toggle label="自动播放发音" on={settings.autoplay} set={(v) => set({ autoplay: v })} />
           <Toggle label="界面音效" on={settings.sfx} set={(v) => set({ sfx: v })} />
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
-          <Toggle label="复习时加入拼写题" on={settings.spell} set={(v) => set({ spell: v })} />
+          <Toggle
+            label="复习时加入拼写题"
+            on={settings.spell}
+            set={(v) => {
+              set({ spell: v });
+              if (!v) {
+                const nextSettings = { ...store.get().settings, spell: false };
+                store.progress((p) => applySpellSetting(atlas, p, nextSettings));
+              }
+            }}
+          />
           {privateAvailable && (
             <Field label="词库" hint="私人词库只在本机开发服务器中可用，不会被打包发布。">
               <div className="segmented">
@@ -180,12 +239,15 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
         </section>
 
         <section className="panel">
-          <h3 className="eyebrow">数据</h3>
+          <h3 className="eyebrow">数据与离线</h3>
           <p className="muted">进度只存在这台设备的浏览器里：没有账号，没有服务器。换设备时，导出备份再导入即可。</p>
           {saveError && <p className="warn-text">浏览器拒绝保存（可能是隐私模式或空间已满）。请尽快导出备份。</p>}
           <div className="data-actions">
             <button className="btn btn-ghost" onClick={download}>
               <Download size={18} /> 导出备份
+            </button>
+            <button className="btn btn-ghost" onClick={downloadAnki}>
+              <FileSpreadsheet size={18} /> 导出 Anki CSV
             </button>
             <button className="btn btn-ghost" onClick={() => file.current?.click()}>
               <Upload size={18} /> 导入备份
@@ -203,6 +265,27 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
               <RotateCcw size={18} /> 清空记录
             </button>
           </div>
+          {(progress.known?.length ?? 0) > 0 && (
+            <div className="known-row">
+              <span>
+                手动标熟：<b>{progress.known!.length}</b> 词
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost known-row-btn"
+                onClick={() => {
+                  const count = progress.known?.length ?? 0;
+                  if (confirm(`确定将这 ${count} 个手动标熟的词全部恢复为待学？`)) {
+                    clearKnown();
+                    toast("已全部恢复为待学", "ok");
+                  }
+                }}
+              >
+                全部恢复待学
+              </button>
+            </div>
+          )}
+          <OfflinePacks />
         </section>
       </div>
     </div>
@@ -228,27 +311,5 @@ function Toggle({ label, on, set }: { label: string; on: boolean; set: (v: boole
       <input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} />
       <span className="switch" aria-hidden="true" />
     </label>
-  );
-}
-
-function Heatmap({ days }: { days: Record<string, { r: number }> }) {
-  const weeks = 20;
-  const end = new Date();
-  const start = new Date();
-  start.setDate(end.getDate() - (weeks * 7 - 1) - end.getDay());
-  const cells: { k: string; v: number; future: boolean }[] = [];
-  const d = new Date(start);
-  for (let i = 0; i < (weeks + 1) * 7; i++) {
-    const k = dayKey(d);
-    cells.push({ k, v: days[k]?.r ?? 0, future: d > end });
-    d.setDate(d.getDate() + 1);
-  }
-  const lvl = (v: number) => (v === 0 ? 0 : v < 10 ? 1 : v < 25 ? 2 : v < 50 ? 3 : 4);
-  return (
-    <div className="heatmap" role="img" aria-label="学习热力图">
-      {cells.map((c) => (
-        <span key={c.k} className={`h${c.future ? "x" : lvl(c.v)}`} title={`${c.k} · ${c.v} 题`} />
-      ))}
-    </div>
   );
 }
